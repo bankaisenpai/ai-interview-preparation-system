@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        body { margin: 0; overflow: hidden; }
+        #container { width: 100%; height: 600px; }
+        #controls {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(0,0,0,0.7);
+            padding: 15px;
+            border-radius: 10px;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background: #1E88E5;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+        button:hover { background: #1565C0; }
+        #status {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-family: Arial, sans-serif;
+        }
+    </style>
+</head>
+<body>
+    <div id="status">Loading avatar...</div>
+    <div id="container"></div>
+    <div id="controls">
+        <button onclick="playAnimation('idle')">🧍 Idle</button>
+        <button onclick="playAnimation('talking')">💬 Talking</button>
+        <button onclick="playAnimation('thinking')">🤔 Thinking</button>
+        <button onclick="playAnimation('wave')">👋 Wave</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        let scene, camera, renderer, avatar, mixer, animations = {};
+        let currentAnimation = null;
+
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xf0f2f6);
+
+            // Camera
+            camera = new THREE.PerspectiveCamera(
+                45,
+                window.innerWidth / 600,
+                0.1,
+                1000
+            );
+            camera.position.set(0, 1.6, 2.5);
+
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, 600);
+            renderer.shadowMap.enabled = true;
+            document.getElementById('container').appendChild(renderer.domElement);
+
+            // Lights
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(5, 10, 7.5);
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+
+            const frontLight = new THREE.DirectionalLight(0xffffff, 0.4);
+            frontLight.position.set(0, 5, 10);
+            scene.add(frontLight);
+
+            // Controls
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.target.set(0, 1.6, 0);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.minDistance = 1;
+            controls.maxDistance = 5;
+            controls.maxPolarAngle = Math.PI / 2;
+
+            // Load Avatar
+            loadAvatar();
+
+            // Animation loop
+            animate();
+
+            // Responsive
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function loadAvatar() {
+            const loader = new THREE.GLTFLoader();
+            
+            // Use Ready Player Me avatar URL (replace with your avatar GLB file path)
+            const avatarURL = 'AVATAR_URL_PLACEHOLDER';
+            
+            loader.load(
+                avatarURL,
+                function(gltf) {
+                    avatar = gltf.scene;
+                    avatar.position.set(0, 0, 0);
+                    avatar.scale.set(1, 1, 1);
+                    
+                    // Enable shadows
+                    avatar.traverse((node) => {
+                        if (node.isMesh) {
+                            node.castShadow = true;
+                            node.receiveShadow = true;
+                        }
+                    });
+
+                    scene.add(avatar);
+
+                    // Setup animations if available
+                    if (gltf.animations && gltf.animations.length) {
+                        mixer = new THREE.AnimationMixer(avatar);
+                        gltf.animations.forEach((clip) => {
+                            animations[clip.name] = mixer.clipAction(clip);
+                        });
+                    }
+
+                    document.getElementById('status').innerText = '✅ Avatar Ready!';
+                    setTimeout(() => {
+                        document.getElementById('status').style.opacity = '0';
+                    }, 2000);
+
+                    // Start idle animation
+                    createIdleAnimation();
+                },
+                function(xhr) {
+                    const percent = (xhr.loaded / xhr.total * 100).toFixed(0);
+                    document.getElementById('status').innerText = `Loading: ${percent}%`;
+                },
+                function(error) {
+                    console.error('Error loading avatar:', error);
+                    document.getElementById('status').innerText = '❌ Failed to load avatar';
+                    
+                    // Fallback: Create simple humanoid
+                    createFallbackAvatar();
+                }
+            );
+        }
+
+        function createFallbackAvatar() {
+            // Create a simple humanoid shape as fallback
+            const group = new THREE.Group();
+
+            // Head
+            const headGeo = new THREE.SphereGeometry(0.15, 32, 32);
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xffdbac });
+            const head = new THREE.Mesh(headGeo, skinMat);
+            head.position.y = 1.7;
+            head.castShadow = true;
+            group.add(head);
+
+            // Eyes
+            const eyeGeo = new THREE.SphereGeometry(0.02, 16, 16);
+            const eyeMat = new THREE.MeshStandardMaterial({ color: 0x000000 });
+            const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+            leftEye.position.set(-0.05, 1.73, 0.12);
+            const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+            rightEye.position.set(0.05, 1.73, 0.12);
+            group.add(leftEye, rightEye);
+
+            // Body
+            const bodyGeo = new THREE.CylinderGeometry(0.15, 0.18, 0.6, 32);
+            const shirtMat = new THREE.MeshStandardMaterial({ color: 0x1E88E5 });
+            const body = new THREE.Mesh(bodyGeo, shirtMat);
+            body.position.y = 1.2;
+            body.castShadow = true;
+            group.add(body);
+
+            // Arms
+            const armGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.5, 16);
+            const leftArm = new THREE.Mesh(armGeo, skinMat);
+            leftArm.position.set(-0.22, 1.2, 0);
+            leftArm.castShadow = true;
+            const rightArm = new THREE.Mesh(armGeo, skinMat);
+            rightArm.position.set(0.22, 1.2, 0);
+            rightArm.castShadow = true;
+            group.add(leftArm, rightArm);
+
+            // Legs
+            const legGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.7, 16);
+            const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50 });
+            const leftLeg = new THREE.Mesh(legGeo, pantsMat);
+            leftLeg.position.set(-0.1, 0.5, 0);
+            leftLeg.castShadow = true;
+            const rightLeg = new THREE.Mesh(legGeo, pantsMat);
+            rightLeg.position.set(0.1, 0.5, 0);
+            rightLeg.castShadow = true;
+            group.add(leftLeg, rightLeg);
+
+            avatar = group;
+            scene.add(avatar);
+
+            document.getElementById('status').innerText = '✅ Fallback Avatar Ready!';
+            setTimeout(() => {
+                document.getElementById('status').style.opacity = '0';
+            }, 2000);
+        }
+
+        function createIdleAnimation() {
+            // Simple breathing animation
+            if (!avatar) return;
+            
+            let time = 0;
+            setInterval(() => {
+                time += 0.05;
+                if (avatar.scale) {
+                    avatar.scale.y = 1 + Math.sin(time) * 0.01;
+                }
+            }, 50);
+        }
+
+        function playAnimation(type) {
+            document.getElementById('status').style.opacity = '1';
+            document.getElementById('status').innerText = `Playing: ${type}`;
+            
+            setTimeout(() => {
+                document.getElementById('status').style.opacity = '0';
+            }, 2000);
+
+            // Simulate different poses
+            if (type === 'wave' && avatar) {
+                // Simple wave animation
+                let waveCount = 0;
+                const waveInterval = setInterval(() => {
+                    avatar.rotation.z = Math.sin(waveCount * 0.5) * 0.1;
+                    waveCount++;
+                    if (waveCount > 20) {
+                        clearInterval(waveInterval);
+                        avatar.rotation.z = 0;
+                    }
+                }, 50);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            if (mixer) mixer.update(0.01);
+            
+            renderer.render(scene, camera);
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / 600;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, 600);
+        }
+
+        // Initialize
+        init();
+    </script>
+</body>
+</html>
